@@ -1,31 +1,49 @@
+import os
 from flask import Flask, jsonify
-from services.pokeapi import get_random_pokemon
-from services.gemini_service import narrador, gerar_imagem_encontro
+from dotenv import load_dotenv
+from models.user import db
+from routes.encontro import encontro_bp 
+from routes.auth import auth_bp, bcrypt 
+from flask_jwt_extended import JWTManager
 
-app = Flask(__name__)
+# Carrega as variáveis de ambiente do arquivo .env
+load_dotenv()
 
-@app.route("/")
-def home():
-    return jsonify({"message": "API do Random Encounter esta rodando!"})
+def create_app():
+    """
+    Função de fábrica para criar e configurar a aplicação Flask.
+    """
+    app = Flask(__name__)
 
-@app.route("/encontro")
-def encontro():
-    pokemon_data = get_random_pokemon()
+    # --- Configurações da Aplicação ---
+    app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///project.db'
+    app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+    
+    # Carrega a chave secreta JWT a partir da variável de ambiente.
+    jwt_secret = os.getenv("JWT_SECRET_KEY")
+    if not jwt_secret:
+        raise ValueError("A variável de ambiente JWT_SECRET_KEY não foi definida.")
+    app.config['JWT_SECRET_KEY'] = jwt_secret
 
-    nome_pokemon = pokemon_data['name']
-    narrativa_encontro = narrador(nome_pokemon)
+    # --- Inicialização das Extensões ---
+    db.init_app(app)
+    bcrypt.init_app(app)
+    jwt = JWTManager(app)
 
-    imagem_base64 = gerar_imagem_encontro(nome_pokemon, narrativa_encontro)
-    imagem_url = None
+    # --- Registro dos Blueprints ---
+    app.register_blueprint(encontro_bp)
+    app.register_blueprint(auth_bp)
 
-    if imagem_base64:
-        imagem_url = f"data:image/png;base64,{imagem_base64}"
+    # --- Rota Principal (Opcional) ---
+    @app.route("/")
+    def home():
+        return jsonify({"message": "API do Pokémon Random Encounter está rodando!"})
 
-    return jsonify({
-        "pokemon": pokemon_data,
-        "narrativa": narrativa_encontro,
-        "imagem_url": imagem_url 
-    })
+    return app
 
+# --- Bloco de Execução Principal ---
 if __name__ == "__main__":
+    app = create_app()
+    with app.app_context():
+        db.create_all()
     app.run(debug=True)
